@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NSE Live-Sheet Bridge | Pro Terminal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@500;700&display=swap');
+        
+        :root {
+            --bg-deep: #02040a;
+            --card-bg: #0d1117;
+            --border-subtle: rgba(255, 255, 255, 0.08);
+            --accent-blue: #3b82f6;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-deep);
+            color: #e6edf3;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+        .pro-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-subtle);
+            transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .pro-card:hover {
+            border-color: rgba(59, 130, 246, 0.4);
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Intensity Styles */
+        .intensity-strong-bullish { background: #064e3b; color: #10b981; border: 1px solid #059669; }
+        .intensity-bullish { background: rgba(16, 185, 129, 0.1); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.2); }
+        .intensity-sideways { background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2); }
+        .intensity-bearish { background: rgba(239, 68, 68, 0.1); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.2); }
+        .intensity-strong-bearish { background: #450a0a; color: #f87171; border: 1px solid #991b1b; }
+
+        /* Volume Indicators */
+        .vol-surge { color: #f472b6; background: rgba(244, 114, 182, 0.1); border: 1px solid rgba(244, 114, 182, 0.2); }
+        .vol-high { color: #3b82f6; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.2); }
+        .vol-normal { color: #94a3b8; background: rgba(148, 163, 184, 0.05); border: 1px solid rgba(148, 163, 184, 0.1); }
+
+        .tab-active {
+            background: var(--accent-blue);
+            color: white;
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.4);
+        }
+
+        .clock-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+        
+        @keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .loading-spin { animation: spin-slow 1s linear infinite; }
+
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(8px);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+    <!-- Help Modal -->
+    <div id="help-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 modal-overlay">
+        <div class="bg-[#161b22] border border-white/10 p-8 rounded-[2rem] max-w-2xl w-full shadow-2xl">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-black uppercase italic text-blue-400">Sheet Setup Logic 🛠️</h2>
+                <button onclick="toggleHelp()" class="p-2 hover:bg-white/5 rounded-full"><i data-lucide="x" class="text-slate-400"></i></button>
+            </div>
+            <p class="text-sm text-slate-400 mb-6">Paste these into your Google Sheet to power the terminal:</p>
+            
+            <div class="space-y-4">
+                <div class="p-4 bg-black/40 rounded-xl border border-white/5">
+                    <p class="text-[10px] font-bold text-pink-500 uppercase mb-2">Column D (Volume Status)</p>
+                    <code class="text-xs text-blue-300 break-all font-mono">=IF(F2 > (G2*2), "Surge", IF(F2 > G2, "High", "Normal"))</code>
+                    <p class="text-[9px] text-slate-500 mt-2">*Assuming F is Today's Vol and G is Avg Vol.</p>
+                </div>
+                <div class="p-4 bg-black/40 rounded-xl border border-white/5">
+                    <p class="text-[10px] font-bold text-blue-500 uppercase mb-2">Column E (Moving Avg)</p>
+                    <code class="text-xs text-blue-300 break-all font-mono font-mono">=IF(B2 > H2, "Above MA", "Below MA")</code>
+                    <p class="text-[9px] text-slate-500 mt-2">*Assuming B is Price and H is 20-Day MA.</p>
+                </div>
+            </div>
+            <button onclick="toggleHelp()" class="w-full mt-8 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition-all uppercase text-xs tracking-widest">Got it, Cap!</button>
+        </div>
+    </div>
+
+    <div class="max-w-6xl mx-auto">
+        <!-- Header -->
+        <header class="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-10 gap-6">
+            <div class="flex items-center gap-4">
+                <div class="p-3 bg-blue-500/10 border border-blue-500/30 rounded-2xl">
+                    <i data-lucide="zap" class="w-6 h-6 text-blue-500"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-black tracking-tight text-white uppercase italic">
+                        TERMINAL <span class="text-blue-500">V2</span>
+                    </h1>
+                    <p class="text-[10px] font-bold text-slate-500 tracking-widest uppercase flex items-center gap-2">
+                        <span id="status-dot" class="w-2 h-2 bg-slate-500 rounded-full"></span> 
+                        <span id="ist-clock">SYNCING IST...</span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-3 bg-white/5 p-1.5 rounded-2xl border border-white/10">
+                <button onclick="toggleHelp()" class="p-2 hover:bg-white/10 rounded-xl transition-all group" title="How to Setup Sheet">
+                    <i data-lucide="help-circle" class="w-5 h-5 text-slate-400 group-hover:text-blue-400"></i>
+                </button>
+                <div class="w-px h-6 bg-white/10 mx-1"></div>
+                <div class="flex gap-1">
+                    <button onclick="setMode('daily')" id="tab-daily" class="px-4 py-2 text-[10px] font-black uppercase tracking-tighter rounded-xl transition-all tab-active">Daily</button>
+                    <button onclick="setMode('weekly')" id="tab-weekly" class="px-4 py-2 text-[10px] font-black uppercase tracking-tighter rounded-xl transition-all text-slate-400 hover:text-white">Weekly</button>
+                </div>
+                <div class="w-px h-6 bg-white/10 mx-2"></div>
+                <div class="flex items-center gap-3 pr-2">
+                    <div class="text-right">
+                        <p id="timer-display" class="text-xs font-mono font-bold text-blue-400 leading-none">0.0s</p>
+                    </div>
+                    <button id="refresh-btn" class="p-2 hover:bg-white/10 rounded-lg transition-colors">
+                        <i data-lucide="rotate-cw" id="refresh-icon" class="w-4 h-4 text-white"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div id="error-screen" class="hidden flex-col items-center justify-center py-20 border-2 border-dashed border-white/5 rounded-[2rem]">
+            <i data-lucide="alert-circle" class="w-12 h-12 text-red-500 mb-4"></i>
+            <h2 class="text-xl font-bold text-white mb-2">Telemetry Lost</h2>
+            <p id="error-message" class="text-slate-500 text-sm mb-6">Google Sheet is returning an empty signal.</p>
+            <button onclick="updateMarket()" class="px-6 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl font-bold text-xs uppercase transition-all">Re-initiate Link</button>
+        </div>
+
+        <div id="data-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <!-- Loading States -->
+            <div class="animate-pulse bg-white/5 h-48 rounded-2xl"></div>
+            <div class="animate-pulse bg-white/5 h-48 rounded-2xl"></div>
+            <div class="animate-pulse bg-white/5 h-48 rounded-2xl"></div>
+        </div>
+
+        <footer class="mt-12 p-8 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-6">
+            <div class="text-center md:text-left">
+                <p class="text-[10px] font-black text-blue-500 uppercase tracking-widest mb-1">Drex's Robotics Lab</p>
+                <p class="text-xs text-slate-500">Live Telemetry Bridge v2.0.2</p>
+            </div>
+            <div id="last-updated" class="text-[10px] font-mono text-slate-600 uppercase">
+                Awaiting Connection...
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        // TRIPLE-CHECK: Ensure this URL matches your "Publish to Web" CSV link exactly!
+        const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTAsFYmyTcwhdZCZpkj_C8b8_AdmB-tAgH8ws-G3RQ-QebSuGUmR7I5HOViNsUeMsEB4U2xu59wFQEO/pub?gid=0&single=true&output=csv";
+        
+        const REFRESH_RATE = 10000;
+        let countdown = REFRESH_RATE / 1000;
+        let timerRef = null;
+
+        const toggleHelp = () => {
+            const m = document.getElementById('help-modal');
+            m.classList.toggle('hidden');
+        };
+
+        const updateClock = () => {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
+            document.getElementById('ist-clock').textContent = `${timeStr} IST`;
+        };
+
+        const getIntensity = (chg) => {
+            if (chg >= 1.5) return 'intensity-strong-bullish';
+            if (chg >= 0.2) return 'intensity-bullish';
+            if (chg > -0.2) return 'intensity-sideways';
+            if (chg > -1.5) return 'intensity-bearish';
+            return 'intensity-strong-bearish';
+        };
+
+        const getVolClass = (vol) => {
+            const v = String(vol || "").toLowerCase();
+            if (v.includes('surge') || v.includes('spike')) return 'vol-surge';
+            if (v.includes('high')) return 'vol-high';
+            return 'vol-normal';
+        };
+
+        const updateMarket = async () => {
+            const icon = document.getElementById('refresh-icon');
+            const dot = document.getElementById('status-dot');
+            const list = document.getElementById('data-list');
+            const error = document.getElementById('error-screen');
+            const errMsg = document.getElementById('error-message');
+            
+            icon.classList.add('loading-spin');
+            dot.className = "w-2 h-2 rounded-full bg-yellow-500";
+
+            try {
+                // CACHE BUSTING: Google loves to cache published sheets. This forces a fresh fetch.
+                const response = await fetch(`${SHEET_URL}&t=${Date.now()}`);
+                if (!response.ok) throw new Error("Google Link Unreachable");
+                
+                const csvData = await response.text();
+                
+                // Robust parsing: Splits rows and removes empty ones, then cleans cells
+                const rows = csvData.split(/\r?\n/)
+                    .map(row => row.split(',').map(cell => cell.replace(/^["']|["']$/g, '').trim()))
+                    .filter(row => row.length > 1 && row[0] !== "");
+
+                if (rows.length < 1) {
+                    throw new Error("No data found in Sheet. Check your Publish settings.");
+                }
+
+                // If first row is headers, we skip it. If it's data, we keep it. 
+                // We assume Row 1 is headers if it contains the word "Symbol" or "Name".
+                const startIdx = (rows[0][0].toLowerCase().includes("symbol") || rows[0][0].toLowerCase().includes("name")) ? 1 : 0;
+                
+                const assets = rows.slice(startIdx).map(cols => ({
+                    symbol: cols[0] || 'Unknown',
+                    price: parseFloat((cols[1] || "0").replace(/[^\d.-]/g, '')) || 0,
+                    change: parseFloat((cols[2] || "0").replace(/[^\d.-]/g, '')) || 0,
+                    volume: cols[3] || 'Normal',
+                    ma: cols[4] || '---'
+                }));
+
+                if (assets.length === 0) throw new Error("Parsing yielded zero assets.");
+
+                error.classList.add('hidden');
+                list.classList.remove('hidden');
+                render(assets);
+                
+                dot.className = "w-2 h-2 rounded-full bg-green-500 clock-pulse";
+                document.getElementById('last-updated').textContent = `Sync: ${new Date().toLocaleTimeString()}`;
+
+            } catch (err) {
+                console.error("Critical Terminal Error:", err);
+                errMsg.textContent = err.message;
+                list.classList.add('hidden');
+                error.classList.remove('hidden');
+                dot.className = "w-2 h-2 rounded-full bg-red-500";
+            } finally {
+                icon.classList.remove('loading-spin');
+                startCountdown();
+            }
+        };
+
+        const render = (data) => {
+            const container = document.getElementById('data-list');
+            container.innerHTML = data.map(item => {
+                const colorClass = getIntensity(item.change);
+                const volClass = getVolClass(item.volume);
+                const vLower = String(item.volume).toLowerCase();
+                const bars = vLower.includes('surge') ? 5 : vLower.includes('high') ? 4 : 2;
+                
+                return `
+                    <div class="pro-card p-6 rounded-[1.5rem]">
+                        <div class="flex justify-between items-start mb-6">
+                            <div>
+                                <h3 class="font-black text-xl text-white tracking-tighter uppercase">${item.symbol}</h3>
+                                <div class="flex items-center gap-2 mt-2">
+                                    <span class="text-[9px] font-black px-2 py-0.5 rounded-md uppercase tracking-tighter ${volClass}">
+                                        ${item.volume}
+                                    </span>
+                                    <span class="text-[8px] font-bold text-slate-600 uppercase tracking-widest">${item.ma}</span>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-1">LTP</div>
+                                <div class="text-xl font-mono font-bold text-white tracking-tighter">
+                                    ${item.price.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-5 border-t border-white/5 flex justify-between items-center">
+                            <div class="flex items-center gap-2">
+                                <div class="flex gap-0.5">
+                                    ${[1,2,3,4,5].map(i => `<div class="w-1 h-3 rounded-full ${i <= bars ? 'bg-blue-500' : 'bg-white/10'}"></div>`).join('')}
+                                </div>
+                                <span class="text-[9px] font-bold text-slate-500 uppercase">Power</span>
+                            </div>
+                            <div class="px-3 py-1 rounded-lg text-xs font-black transition-all ${colorClass}">
+                                ${item.change >= 0 ? '▲' : '▼'} ${Math.abs(item.change).toFixed(2)}%
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        };
+
+        const startCountdown = () => {
+            countdown = REFRESH_RATE / 1000;
+            if (timerRef) clearInterval(timerRef);
+            timerRef = setInterval(() => {
+                countdown = (countdown - 0.1).toFixed(1);
+                if (countdown < 0) countdown = 0;
+                document.getElementById('timer-display').textContent = `${countdown}s`;
+                if (countdown <= 0) updateMarket();
+            }, 100);
+        };
+
+        const setMode = (mode) => {
+            document.getElementById('tab-daily').classList.toggle('tab-active', mode === 'daily');
+            document.getElementById('tab-weekly').classList.toggle('tab-active', mode === 'weekly');
+            updateMarket();
+        };
+
+        window.onload = () => {
+            lucide.createIcons();
+            setInterval(updateClock, 1000);
+            updateMarket();
+        };
+
+        document.getElementById('refresh-btn').onclick = updateMarket;
+    </script>
+</body>
+</html>
